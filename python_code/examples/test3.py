@@ -9,7 +9,7 @@ import numpy as np
 import time
 
 # Caida libre
-n = 25; na = n; nb = n
+n = 27; na = n; nb = n
 m = np.int32(np.floor(n/2))
 np.random.seed(10)
 X, T = createRectangularMesh(a = 1, b = 1, na = na, nb = nb, h = 0.2)
@@ -19,8 +19,7 @@ X += 0.0002*np.random.randn(X.shape[0],3)
 
 self = Cloth(X, T); 
 dt = self.estimateTimeStep(L=1)
-dt = dt
-self.setSimulatorParameters(dt = dt, thck = 1.1, mu_s = 0.3, str = 0.01*1e-4, shr = 20*1e-4, tol = 0.0075)
+self.setSimulatorParameters(dt = dt, thck = 1, mu_s = 0.4, str = 0.01*1e-4, shr = 30*1e-4, tol = 0.0075, kappa = 1*1e-4)
 self.plotMesh()
 tf = int(3/dt)
 inds = [287]; u = self.positions[inds]
