@@ -38,7 +38,7 @@ class Cloth:
         self.nodes_bnd = None #these are indices wrt vertices, not 3D positions
 
         #for self-collisions
-        self.rad = None #radious of the balls
+        self.rad = None #radius of the balls
         self.last_check = np.array(verts, order = 'F') #for checking close self-collision pairs
         self.den_last = 1
         self.kn = 12 #get k nearest nodes to every node
@@ -553,36 +553,296 @@ class Cloth:
            ps.get_point_cloud(self.label).set_radius(rad=self.rad,relative=False)
         ps.show()
 
-    def makeMovie(self, speed = 1, repeat = True, smooth = 0):
+    # def makeMovie(self, speed = 1, repeat = True, smooth = 0):
+    #     if self.polyscoped is False:
+    #         self.preparePolyscope()
+    #     self.ps_frame = 0
+    #     skip = speed
+    #     ps.get_point_cloud(self.label).set_radius(rad=self.rad,relative=False)
+
+    #     def goThroughHistory():
+    #         # Update Polyscope visualization
+    #         phi_mat = self.history_pos[self.ps_frame]
+    #         phi_all = self.Am@phi_mat
+    #         for _ in range(smooth):
+    #             phi_all = self.S@phi_all
+    #         ps.get_surface_mesh(self.label).update_vertex_positions(phi_all)
+    #         ps.get_point_cloud(self.label).update_point_positions(phi_mat)
+
+    #         # Advance simulation time by skipping frames accordingly
+    #         self.ps_frame += skip
+    #         if self.ps_frame >= len(self.history_pos):
+    #             if repeat:
+    #                self.ps_frame = 0  # Loop back to start
+    #             else:
+    #                #display last frame before stopping
+    #                phi_mat = self.history_pos[-1]
+    #                phi_all = self.Am@phi_mat
+    #                for _ in range(smooth):
+    #                    phi_all = self.S@phi_all
+    #                ps.get_surface_mesh(self.label).update_vertex_positions(phi_all)
+    #                ps.get_point_cloud(self.label).update_point_positions(phi_mat)
+    #                ps.clear_user_callback()
+
+    #     ps.set_user_callback(goThroughHistory)
+    #     ps.show()
+    #     ps.clear_user_callback()
+
+#### Abhilash: To trace a given poisition on the cloth and add gripper frame
+    def makeMovie(
+    self,
+    speed=1,
+    repeat=True,
+    smooth=0,
+    trace_points=None,
+    trace_radius=0.002,
+    axis_points=None,
+    axis_radius=0.0005,
+    world_frame=None,
+    # gripper_frame=None,
+    gripper_origin_histories=None,
+    gripper_R_histories=None,
+    gripper_visible_histories=None
+):
         if self.polyscoped is False:
             self.preparePolyscope()
+
         self.ps_frame = 0
         skip = speed
-        ps.get_point_cloud(self.label).set_radius(rad=self.rad,relative=False)
+        ps.get_point_cloud(self.label).set_radius(rad=self.rad, relative=False)
 
+        if trace_points is None:
+            trace_points = []
+
+        # store validated trajectory arrays once
+        trace_trajs = []
+        for traj in trace_points:
+            traj = np.array(traj, dtype=float)
+            if traj.ndim != 2 or traj.shape[1] != 3:
+                raise ValueError("Each element of trace_points must have shape (N, 3)")
+            if len(traj) == 0:
+                continue
+            trace_trajs.append(traj)
+
+        # initialize trace objects
+        for idx, traj in enumerate(trace_trajs):
+            if len(traj) >= 2:
+                pts0 = traj[:2]
+                edges0 = np.array([[0, 1]], dtype=int)
+            else:
+                pts0 = np.vstack([traj[0], traj[0]])
+                edges0 = np.array([[0, 1]], dtype=int)
+
+            try:
+                ps.remove_structure(f"trace_path_{idx}")
+            except:
+                pass
+
+            ps.register_curve_network(
+                f"trace_path_{idx}",
+                pts0,
+                edges0,
+                radius=trace_radius
+            )
+
+        # initialize axis line if provided
+        if axis_points is not None:
+            axis_points = np.array(axis_points, dtype=float)
+            if axis_points.shape != (2, 3):
+                raise ValueError("axis_points must have shape (2, 3)")
+
+            axis_edges = np.array([[0, 1]], dtype=int)
+
+            try:
+                ps.remove_structure("rotation_axis")
+            except:
+                pass
+
+            ps.register_curve_network(
+                "rotation_axis",
+                axis_points,
+                axis_edges,
+                radius=axis_radius
+            )
+            ps.get_curve_network("rotation_axis").set_color((0.0, 0.0, 0.0))
+
+    #### Drawing a gripper and a world_frame
+
+    # Using just the pose of the gripper frame: More realisitic
+        
+        def create_frame(name, R=np.eye(3), origin=[0.0, 0.0, 0.0], scale=0.15, radius=0.005):
+            origin = np.asarray(origin, dtype=float).reshape(1, 3)
+            R = np.asarray(R, dtype=float).reshape(3, 3)
+
+            X = (scale * R[:, 0]).reshape(1, 3)
+            Y = (scale * R[:, 1]).reshape(1, 3)
+            Z = (scale * R[:, 2]).reshape(1, 3)
+
+            pc = ps.register_point_cloud(name, origin, radius=radius)
+            pc.set_enabled(True)
+
+            pc.add_vector_quantity(
+                "x", X,
+                vectortype="ambient",
+                color=(1.0, 0.0, 0.0),
+                radius=radius,
+                enabled=True,
+            )
+            pc.add_vector_quantity(
+                "y", Y,
+                vectortype="ambient",
+                color=(0.0, 1.0, 0.0),
+                radius=radius,
+                enabled=True,
+            )
+            pc.add_vector_quantity(
+                "z", Z,
+                vectortype="ambient",
+                color=(0.0, 0.0, 1.0),
+                radius=radius,
+                enabled=True,
+            )
+            return pc
+
+
+        def update_frame(name, R=np.eye(3), origin=[0.0, 0.0, 0.0], scale=0.15, radius=0.005):
+            try:
+                ps.remove_structure(name)
+            except:
+                pass
+            return create_frame(name, R=R, origin=origin, scale=scale, radius=radius)
+
+        # create world and gripper frame once
+
+        if world_frame:
+            create_frame("world_frame", R=np.eye(3), origin=[0.0, 0.0, 0.0])
+
+                # create gripper frames once (supports any number of grippers)
+        n_grippers = 0
+        if gripper_origin_histories is not None and gripper_R_histories is not None:
+            n_grippers = min(len(gripper_origin_histories), len(gripper_R_histories))
+
+        for g in range(n_grippers):
+            name = f"gripper_frame_{g}"
+
+            origin_hist = gripper_origin_histories[g]
+            R_hist = gripper_R_histories[g]
+
+            if origin_hist is None or R_hist is None:
+                continue
+            if len(origin_hist) == 0 or len(R_hist) == 0:
+                continue
+
+            visible0 = False
+            if (
+                gripper_visible_histories is not None
+                and g < len(gripper_visible_histories)
+                and gripper_visible_histories[g] is not None
+                and len(gripper_visible_histories[g]) > 0
+            ):
+                visible0 = bool(gripper_visible_histories[g][0])
+
+            if visible0:
+                create_frame(
+                    name,
+                    R=R_hist[0],
+                    origin=origin_hist[0],
+                    scale=0.08
+                )
+                
         def goThroughHistory():
-            # Update Polyscope visualization
+            # update cloth visualization
             phi_mat = self.history_pos[self.ps_frame]
-            phi_all = self.Am@phi_mat
+            phi_all = self.Am @ phi_mat
+
             for _ in range(smooth):
-                phi_all = self.S@phi_all
+                phi_all = self.S @ phi_all
+
             ps.get_surface_mesh(self.label).update_vertex_positions(phi_all)
             ps.get_point_cloud(self.label).update_point_positions(phi_mat)
 
-            # Advance simulation time by skipping frames accordingly
+#### Abhilash: update gripper frame
+            # update gripper frames (supports any number of grippers)
+            if gripper_origin_histories is not None and gripper_R_histories is not None:
+                n_grippers = min(len(gripper_origin_histories), len(gripper_R_histories))
+
+                for g in range(n_grippers):
+                    name = f"gripper_frame_{g}"
+
+                    origin_hist = gripper_origin_histories[g]
+                    R_hist = gripper_R_histories[g]
+
+                    if origin_hist is None or R_hist is None:
+                        continue
+
+                    # protect against mismatched history lengths
+                    if self.ps_frame >= len(origin_hist) or self.ps_frame >= len(R_hist):
+                        try:
+                            ps.remove_structure(name)
+                        except:
+                            pass
+                        continue
+
+                    visible_cur = False
+                    if (
+                        gripper_visible_histories is not None
+                        and g < len(gripper_visible_histories)
+                        and gripper_visible_histories[g] is not None
+                        and self.ps_frame < len(gripper_visible_histories[g])
+                    ):
+                        visible_cur = bool(gripper_visible_histories[g][self.ps_frame])
+
+                    if visible_cur:
+                        update_frame(
+                            name,
+                            R=R_hist[self.ps_frame],
+                            origin=origin_hist[self.ps_frame],
+                            scale=0.08
+                        )
+                    else:
+                        try:
+                            ps.remove_structure(name)
+                        except:
+                            pass
+
+            # update traces up to current frame
+            for idx, traj in enumerate(trace_trajs):
+                k = min(self.ps_frame + 1, len(traj))
+
+                if k < 2:
+                    pts = np.vstack([traj[0], traj[0]])
+                    edges = np.array([[0, 1]], dtype=int)
+                else:
+                    pts = traj[:k]
+                    edges = np.array([[j, j + 1] for j in range(k - 1)], dtype=int)
+
+                try:
+                    ps.remove_structure(f"trace_path_{idx}")
+                except:
+                    pass
+
+                ps.register_curve_network(
+                    f"trace_path_{idx}",
+                    pts,
+                    edges,
+                    radius=trace_radius
+                )
+
+            # advance frame
             self.ps_frame += skip
             if self.ps_frame >= len(self.history_pos):
                 if repeat:
-                   self.ps_frame = 0  # Loop back to start
+                    self.ps_frame = 0
                 else:
-                   #display last frame before stopping
-                   phi_mat = self.history_pos[-1]
-                   phi_all = self.Am@phi_mat
-                   for _ in range(smooth):
-                       phi_all = self.S@phi_all
-                   ps.get_surface_mesh(self.label).update_vertex_positions(phi_all)
-                   ps.get_point_cloud(self.label).update_point_positions(phi_mat)
-                   ps.clear_user_callback()
+                    # display last frame before stopping
+                    phi_mat = self.history_pos[-1]
+                    phi_all = self.Am @ phi_mat
+                    for _ in range(smooth):
+                        phi_all = self.S @ phi_all
+
+                    ps.get_surface_mesh(self.label).update_vertex_positions(phi_all)
+                    ps.get_point_cloud(self.label).update_point_positions(phi_mat)
+                    ps.clear_user_callback()
 
         ps.set_user_callback(goThroughHistory)
         ps.show()
