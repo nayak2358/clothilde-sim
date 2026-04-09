@@ -40,7 +40,7 @@ grip = SimulateGripper(cloth, box_size=np.array([0.06, 0.01, 0.015], dtype=float
 import polyscope as ps
 import polyscope.imgui as psim
 
-smooth=1.5 # displayed cloth surface may not be the raw vertex positions
+smooth=2 # displayed cloth surface may not be the raw vertex positions
 # Hence while grasping, the cloth might not sit between the jaws
 
 # initial pose controls 
@@ -171,17 +171,17 @@ ps.register_surface_mesh(
     material="wax"
 )
 
-# pts_bbox, edges_bbox, candidate_faces = grip.get_candidate_face_bbox_curve_network(
-#     grip.p, grip.q, grasp_box, tip_center_local, cloth
-# )
+pts_bbox, edges_bbox, candidate_faces = grip.get_candidate_face_bbox_curve_network(
+    grip.p, grip.q, smooth, grasp_box, tip_center_local, cloth
+)
 
-# ps.register_curve_network(
-#     "candidate_face_bboxes",
-#     pts_bbox,
-#     edges_bbox,
-#     radius=0.0005,
-#     color=[0.0, 1.0, 1.0]
-# )
+ps.register_curve_network(
+    "candidate_face_bboxes",
+    pts_bbox,
+    edges_bbox,
+    radius=0.0005,
+    color=[0.0, 1.0, 1.0]
+)
 
 #region update scene
 
@@ -190,7 +190,13 @@ def update_scene():
     phi_mat = cloth.positions
     phi_all = cloth.Am @ phi_mat
     for _ in range(smooth):
-                phi_all = cloth.S @ phi_all
+        phi_all = cloth.S @ phi_all
+
+    # force displayed vertices at grasped nodes to match true solver nodes
+    # So that the grasped node is in between the jaws
+    if len(grip.controlled) > 0:
+        ctrl = np.asarray(grip.controlled, dtype=int)
+        phi_all[ctrl] = phi_mat[ctrl]
 
     ps.get_surface_mesh(cloth.label).update_vertex_positions(phi_all)
     ps.get_point_cloud(cloth.label).update_point_positions(phi_mat)
@@ -199,7 +205,6 @@ def update_scene():
     p = grip.p.copy()
 
     current_gap = jaw_gap_open if jaw_open else jaw_gap_closed
-
 
     ps.get_surface_mesh("gripper_base").update_vertex_positions(
         transform_mesh(V_base0, q, p)
@@ -233,37 +238,29 @@ def update_scene():
     pc.add_vector_quantity("y", (0.08 * R[:, 1]).reshape(1, 3), vectortype="ambient", enabled=True, color=[0.0, 1.0, 0.0])
     pc.add_vector_quantity("z", (0.08 * R[:, 2]).reshape(1, 3), vectortype="ambient", enabled=True, color=[0.0, 0.0, 1.0])
     
-    ## to plot the axis of rotation
-    # angle = np.linalg.norm(rotvec)
-    # if angle < 1e-12:
-    #     axis_vis = np.array([1.0, 0.0, 0.0], dtype=float)
-    # else:
-    #     axis_vis = rotvec / angle
-    # pc.add_vector_quantity("rot_axis", (0.08 * axis_vis).reshape(1, 3), vectortype="ambient", enabled=True, color=[1.0, 1.0, 1.0])
+    ## to plot the AABB of quads
 
-    # ## to plot the AABB of quads
+    pts_bbox, edges_bbox, candidate_faces = grip.get_candidate_face_bbox_curve_network(
+    grip.p, grip.q, smooth, grasp_box, tip_center_local, cloth)
 
-    # pts_bbox, edges_bbox, candidate_faces = grip.get_candidate_face_bbox_curve_network(
-    # grip.p, grip.q, grasp_box, tip_center_local, cloth)
+    try:
+        ps.remove_structure("candidate_face_bboxes")
+    except:
+        pass
 
-    # try:
-    #     ps.remove_structure("candidate_face_bboxes")
-    # except:
-    #     pass
+    ps.register_curve_network(
+        "candidate_face_bboxes",
+        pts_bbox,
+        edges_bbox,
+        radius=0.0005,
+        color=[0.0, 1.0, 1.0]
+    )
 
-    # ps.register_curve_network(
-    #     "candidate_face_bboxes",
-    #     pts_bbox,
-    #     edges_bbox,
-    #     radius=0.0005,
-    #     color=[0.0, 1.0, 1.0]
-    # )
-
-#region callback 
+#region callback
 
 def callback():
     global gripper_pos, rotvec, jaw_open, jaw_gap_open, jaw_gap_closed
-    global tip_center_local, grasp_box, follow_enabled
+    global tip_center_local, grasp_box, follow_enabled, smooth
     
     psim.TextUnformatted("Gripper control")
 
@@ -287,7 +284,7 @@ def callback():
 
     tip_center_local = 0.001 * np.array([0.0, 0.0, -49], dtype=float)
 
-    grip.set_open(jaw_open, box=grasp_box, center_local=tip_center_local)
+    grip.set_open(is_open=jaw_open, smooth=smooth, box=grasp_box, center_local=tip_center_local)
 
     psim.TextUnformatted(f"Grasped nodes = {grip.controlled}")
 

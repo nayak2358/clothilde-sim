@@ -47,7 +47,8 @@ def tri_overlaps_box_by_sampling(tri_pts_local, half, n_samples=4):
             (abs(x[2]) <= half[2])
         )
 
-    N = int(n_samples)
+    # Barycentric sampling of points in the triangle
+    N = int(n_samples) # (N + 1) * (N + 2) / 2 sampled points
     for i in range(N + 1):
         for j in range(N + 1 - i):
             a = i / N
@@ -174,7 +175,7 @@ class SimulateGripper:
         self.q = quat_normalize(q)
         self.p = np.array(p, dtype=float).reshape(3,)
 
-    def find_nodes_in_vicinity(self, box=None, center_local=None):
+    def find_nodes_in_vicinity(self, smooth=2, box=None, center_local=None):
         if box is None:
             box = self.box_size
         if center_local is None:
@@ -186,7 +187,13 @@ class SimulateGripper:
 
         # transform all cloth vertices to gripper-local coords
         #  and shift so the grasp box center is at the local origin
-        Xw_nodes = self.cloth.positions
+        phi_mat = self.cloth.positions
+        phi_all = self.cloth.Am @ phi_mat
+        for _ in range(smooth):
+            phi_all = self.cloth.S @ phi_all
+
+        n_nodes = self.cloth.positions.shape[0]
+        Xw_nodes = phi_all[:n_nodes]
         Xl_nodes = quat_inverse_transform_points(self.p, self.q, Xw_nodes)
         Xc_nodes = Xl_nodes - center_local.reshape(1, 3)
 
@@ -230,8 +237,6 @@ class SimulateGripper:
             edge_support = set()
 
             for tri_pts, edge_nodes in subtris:
-
-                
 
                 # # convert triangle to world for plotting
                 # tri_world = quat_transform_points(
@@ -296,7 +301,7 @@ class SimulateGripper:
         )
         return pts_world, self.debug_hit_tri_edges           
     
-    def set_open(self, is_open, box=None, center_local=None):
+    def set_open(self, is_open, smooth, box=None, center_local=None):
 
         is_open = bool(is_open)
 
@@ -305,13 +310,31 @@ class SimulateGripper:
 
         # open -> closed : attempt grasp
         if was_open and (not self.is_open):
-            inds = self.find_nodes_in_vicinity(box=box, center_local=center_local)            
+            inds = self.find_nodes_in_vicinity(box=box, smooth=smooth, center_local=center_local)            
             # print(f'grasped nodes: {inds}') # only print when changing from open to closed
 
             if len(inds) > 0:
                 self.controlled = inds
                 Xw = self.cloth.positions[self.controlled].copy()
-                self.local_points = quat_inverse_transform_points(self.p, self.q, Xw)
+                # self.local_points = quat_inverse_transform_points(self.p, self.q, Xw)
+                
+                Xl = quat_inverse_transform_points(self.p, self.q, Xw)
+                ## making the centroid of the quad move towards the grasp box center
+                if Xl.shape[0] == 1:
+                    Xl[0, 0] = center_local[0]
+                    Xl[0, 2] = center_local[2] + 0.001
+                    # Xl = center_local
+                else:
+                    # align patch centroid with grasp center in x
+                    Xl[:, 0] += center_local[0] - Xl[:, 0].mean()
+                    # squeeze patch inward around its centroid in x
+                    beta = 0.7   # 0 < beta < 1 ; smaller = stronger squeeze
+                    cx = Xl[:, 0].mean()
+                    Xl[:, 0] = cx + beta * (Xl[:, 0] - cx)
+
+                    Xl[:, 2] += 0.001
+
+                self.local_points = Xl
             else:
                 self.controlled = []
                 self.local_points = np.zeros((0, 3))
