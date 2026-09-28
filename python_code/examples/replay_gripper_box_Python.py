@@ -1,3 +1,6 @@
+# Replay a simulation from the exported files of Python (in .npz)
+# to compare with another Python simulation
+
 import sys, os
 import numpy as np
 import pandas as pd
@@ -13,7 +16,10 @@ sys.path.append(parent_dir + "/python_code")
 CLOTHILDE_ROOT = parent_dir + "/python_code"
 sys.path.append(CLOTHILDE_ROOT)
 
-EXPORT_DIR = CLOTHILDE_ROOT + "/exported_data3"
+# EXPORT_DIR = CLOTHILDE_ROOT + "/exported_data3_box_old"
+# EXPORT_DIR = CLOTHILDE_ROOT + "/exported_test_gripper2" # By changing some float64 values to
+# # float32 in Cloth.py
+EXPORT_DIR = CLOTHILDE_ROOT + "/exported_test_gripper" # By keeping everything float64
 sys.path.insert(0, str(CLOTHILDE_ROOT))
 
 from implementation.Cloth_speed import Cloth
@@ -29,44 +35,21 @@ smooth = 2
 show_gripper = True
 
 # grasp box
-show_graspbox = False
-grasp_box = 0.001 * np.array([40, 40, 40], dtype=float)
+show_graspbox = True
+grasp_box = 0.001 * np.array([30, 30, 30], dtype=float)
+# grasp_box = 0.001 * np.array([40, 40, 40], dtype=float)
 tip_center_local = 0.001 * np.array([0.0, 0.0, - (52 - grasp_box[2] * 1000 / 2)], dtype=float)
 # tip_center_local = 0.001 * np.array([0.0, 0.0, 0.0], dtype=float)
-
-# Load gripper CAD
-def load_mesh(path):
-    m = trimesh.load_mesh(path)
-    return np.asarray(m.vertices), np.asarray(m.faces)
-
-def transform_mesh(V_local, q, p, local_offset=np.zeros(3)):
-    V = np.asarray(V_local, dtype=float) + np.asarray(local_offset, dtype=float).reshape(1, 3)
-    return quat_transform_points(np.asarray(p, dtype=float), quat_normalize(q), V)
-
-V_base0, F_base = load_mesh("gripper_cad_files/base.stl")
-V_left0, F_left = load_mesh("gripper_cad_files/jaw_left.stl")
-V_right0, F_right = load_mesh("gripper_cad_files/jaw_right.stl")
-
-mesh_scale = 0.001   # change to 0.001 if CAD comes in mm
-V_base0 *= mesh_scale
-V_left0 *= mesh_scale
-V_right0 *= mesh_scale
-
-jaw_open = True
-jaw_gap_open = 0.0
-jaw_gap_closed = -0.001 * (30 - 6)
-# q0 = quat_from_axis_angle([1.0, 0.0, 0.0], 0.0)
-# p0 = np.array([0, 0, 0.5])
-YELLOW = [186/256, 142/256, 35/256]
 
 # video
 repeat = False
 fps = 60
-dt = 1.0 / fps
+dt = 1 / fps
 
 state = {
     "k": 0,
-    "last_time": time.time()
+    "last_time": time.time(),
+    "paused": False
 }
 
 # graspbox geometry
@@ -98,17 +81,11 @@ if show_graspbox:
         V_local = V_local + c.reshape(1, 3)
         return quat_transform_points(np.asarray(p, dtype=float), quat_normalize(q), V_local)
 
-# helper functions to read data
+#region read data
 def read_initial_mesh(export_dir):
-    vertices_path = os.path.join(export_dir, "mesh_vertices.csv")
-    faces_path = os.path.join(export_dir, "mesh_faces.csv")
-
-    vdf = pd.read_csv(vertices_path).sort_values("node_index")
-    fdf = pd.read_csv(faces_path).sort_values("face_id")
-
-    X = vdf[["x", "y", "z"]].to_numpy(dtype=float)
-    T = fdf[["n0", "n1", "n2", "n3"]].to_numpy(dtype=int)
-
+    initial_state = np.load(os.path.join(export_dir, "initial_state.npz"))
+    X = initial_state["X"]
+    T = initial_state["T"]
     return X, T
 
 def read_simulator_parameters(export_dir):
@@ -117,79 +94,62 @@ def read_simulator_parameters(export_dir):
     pf = pd.read_csv(parameters_path)
     params = pf.iloc[0].to_dict()
     params["sub_steps"] = int(params["sub_steps"])
+    params["dt"] = dt
     
     return params
-    
-    
 
 def read_cloth_frames(export_dir):
-    path = os.path.join(export_dir, "cloth_frames.csv")
-
-    df = pd.read_csv(path)
-    df = df.sort_values(["frame", "node_index"])
-
-    frames = []
-
-    for frame_id, group in df.groupby("frame", sort=True):
-        X = group[["x", "y", "z"]].to_numpy(dtype=float)
-        frames.append(X)
-
+    cloth_frames = np.load(os.path.join(export_dir, "cloth_frames.npz"))
+    frames = cloth_frames["frames"]
+    times = cloth_frames["t"]
     return frames
 
 def read_gripper_poses(export_dir):
-    path = os.path.join(export_dir, "gripper_poses.csv")
-
-    df = pd.read_csv(path)
-    df = df.sort_values("frame")
-
-    p_gripper = []
-    q_gripper = []
-    jaw_status = []
-
-    for frame_id, group in df.groupby("frame", sort=True):
-        row = group.iloc[0]
-        p = row[["px", "py", "pz"]].to_numpy(dtype=float)
-        q = row[["qx", "qy", "qz", "qw"]].to_numpy(dtype=float)
-        # j = row[["jaw_open"]].to_numpy(dtype=int)
-        j = int(row["jaw_open"])
-        p = p - tip_center_local
-        p_gripper.append(p)
-        q_gripper.append(q)
-        jaw_status.append(j)
-
+    gripper_poses = np.load(os.path.join(export_dir, "gripper_poses.npz"))
+    G = gripper_poses["gripper_poses"]  # [px, py, pz, qw, qx, qy, qz]
+    p_gripper = G[:, 0:3]
+    q_gripper = G[:, 3:7]
+    jaw_status = gripper_poses["jaw_status"].astype(int)
     return p_gripper, q_gripper, jaw_status
 
-X0, T = read_initial_mesh(EXPORT_DIR)
+#region define clothes
+
+X0, T0 = read_initial_mesh(EXPORT_DIR)
 frames = read_cloth_frames(EXPORT_DIR)
 n_frames = len(frames)
 
 print("Mesh:", X0.shape)
-print("Faces:", T.shape)
+print("Faces:", T0.shape)
 print("Frames:", len(frames))
+# print(np.max(np.abs(frames[0] - X0)))
 
 X_reset = X0.copy()
 
+# X0_f32 = X0.astype(np.float32).astype(np.float64)
+# frames_f32 = frames.astype(np.float32).astype(np.float64)
+# X0 = X0_f32.copy()
+# frames = frames_f32.copy()
+
+cloth = Cloth(X0.copy(), T0.copy()) # already gets the width, height, na, nb
+
 params = read_simulator_parameters(EXPORT_DIR)
-
-cloth = Cloth(X0, T) # already gets the width, height, na, nb
-
 cloth.setSimulatorParameters(**params)
 cloth.preparePolyscope()    
-cloth.rad = 0.005
 
-cloth2 = Cloth(frames[0].copy(), T)
-cloth2.rad = 0.005
-cloth2.label = "recorded_cloth"
+cloth_unity = Cloth(frames[0].copy(), T0.copy())
 
-phi2_0 = cloth2.Am @ cloth2.positions 
+cloth_unity.positions = frames[0].copy()
 
-# for _ in range(2):
-#     phi2_0 = cloth2.S @ phi2_0
+cloth_unity.label = "recorded_cloth"
+phi2_0 = cloth_unity.Am @ cloth_unity.positions 
+
+for _ in range(2):
+    phi2_0 = cloth_unity.S @ phi2_0
 
 rec_mesh = ps.register_surface_mesh(
-    cloth2.label,
+    cloth_unity.label,
     phi2_0,
-    cloth2.triangles,
+    cloth_unity.triangles,
     color=[0.55, 0.90, 0.55],
     transparency=0.45,
     smooth_shade=True,
@@ -197,31 +157,20 @@ rec_mesh = ps.register_surface_mesh(
 )
 
 rec_pc = ps.register_point_cloud(
-    cloth2.label + "_nodes",
-    cloth2.positions,
+    cloth_unity.label + "_nodes",
+    cloth_unity.positions,
     enabled=False
 )
 
 # if show_gripper:
 p_gripper, q_gripper, jaw_status = read_gripper_poses(EXPORT_DIR)
 
-grip = SimulateGripper(cloth, box_size=grasp_box)
+# p_gripper_f32 = p_gripper.astype(np.float32).astype(np.float64)
+# q_gripper_f32 = q_gripper.astype(np.float32).astype(np.float64)
+# p_gripper = p_gripper_f32.copy()
+# q_gripper = q_gripper_f32.copy()
 
-base_mesh = ps.register_surface_mesh(
-    "gripper_base",
-    transform_mesh(V_base0, q_gripper[0], p_gripper[0]),
-    F_base, color=YELLOW
-)
-left_mesh = ps.register_surface_mesh(
-    "gripper_left",
-    transform_mesh(V_left0, q_gripper[0], p_gripper[0], local_offset=np.array([-jaw_gap_open/2, 0, 0])),
-    F_left, color=YELLOW
-)
-right_mesh = ps.register_surface_mesh(
-    "gripper_right",
-    transform_mesh(V_right0, q_gripper[0], p_gripper[0], local_offset=np.array([ jaw_gap_open/2, 0, 0])),
-    F_right, color=YELLOW
-)
+grip = SimulateGripper(cloth, box_size=grasp_box)
 
 if show_graspbox:
     V_dbg = get_box_vertices_world_offset(p=p_gripper[0], q=q_gripper[0], box_size=grasp_box, center_local=tip_center_local)
@@ -234,7 +183,8 @@ if show_graspbox:
         transparency=0.55,
         material="wax"
     )
-        
+    
+#region update scene    
 def update_scene():
     # Update cloth visualization
     phi_mat = cloth.positions
@@ -253,49 +203,33 @@ def update_scene():
     # recorded cloth
     k = state["k"]
     
-    # cloth2.positions = frames[k]
-    # ps.get_surface_mesh(cloth2.label).update_vertex_positions(cloth2.positions)
+    # cloth_unity.positions = frames[k]
+    # ps.get_surface_mesh(cloth_unity.label).update_vertex_positions(cloth_unity.positions)
     
-    cloth2.positions = frames[k]
+    cloth_unity.positions = frames[k]
+    # cloth_unity.velocities = velocities[k]
 
-    phi2_all = cloth2.Am @ cloth2.positions
+    phi2_all = cloth_unity.Am @ cloth_unity.positions
 
-    # for _ in range(2):
-    #     phi2_all = cloth2.S @ phi2_all
+    for _ in range(2):
+        phi2_all = cloth_unity.S @ phi2_all
 
     rec_mesh.update_vertex_positions(phi2_all)
-    rec_pc.update_point_positions(cloth2.positions)
+    rec_pc.update_point_positions(cloth_unity.positions)
     
     p = grip.p.copy()
     q = grip.q.copy()
     
-    current_gap = jaw_gap_open if jaw_open else jaw_gap_closed
-
-    base_mesh.update_vertex_positions(
-        transform_mesh(V_base0, q, p)
-    )
-
-    left_mesh.update_vertex_positions(
-        transform_mesh(
-            V_left0,
-            q,
-            p,
-            local_offset=np.array([-current_gap / 2, 0, 0])
-        )
-    )
-
-    right_mesh.update_vertex_positions(
-        transform_mesh(
-            V_right0,
-            q,
-            p,
-            local_offset=np.array([current_gap / 2, 0, 0])
-        )
-    )
+        
+    
+#region callback
     
 def callback():
     global jaw_open, grasp_box, tip_center_local, n_frames
     global p_gripper, q_gripper, jaw_status
+    
+    if state["paused"]:
+        return
     
     now = time.time()
 
@@ -321,7 +255,8 @@ def callback():
     
     grip.set_pose(q_gripper[k], p_gripper[k])
     # nodes detected when open --> close
-    grip.set_open(is_open=jaw_open, smooth=smooth, box=grasp_box, center_local=tip_center_local)
+    grip.set_open(is_open=jaw_open, smooth=smooth, box=grasp_box, 
+                  center_local=tip_center_local, squeeze_enabled=True)
     grip.step()
     
     update_scene()
@@ -331,13 +266,18 @@ def callback():
     # reset
     if state["k"] >= n_frames:
         
+        state["k"] = n_frames - 1
+        state["paused"] = True
+        print("Reached final frame. Simulation stopped.")
+        
         if repeat:
             state["k"] = 0 # repeat
         
             cloth.positions = X_reset.copy()
-            cloth2.positions = X_reset.copy()
+            cloth_unity.positions = X_reset.copy()
         else:
             state["k"] = n_frames - 1
+        return
             
 ps.set_user_callback(callback)
 ps.show() # comment this while debugging. The warning is due to this line
