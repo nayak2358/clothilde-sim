@@ -14,7 +14,7 @@ from line_profiler import profile
 import time
 
 class Cloth:
-    SHEAR_MODELS = {"four_point", "diagonal"}
+    SHEAR_MODELS = {"four_point", "diagonal", "diagonal_single_plus"}
     def __init__(self,verts,faces,shear_model="four_point",seams=[],name="clothilde"):
         #positions and velocities
         self.positions = np.array(verts, order = 'F') #current position of the vertices of the mesh
@@ -557,18 +557,43 @@ class Cloth:
         if self.shear_model == "four_point":
             # Proposed formulation: C_k = <x_r - x_l, x_u - x_d> - C_k^0.
             shear = self.Shear(shear_neighs, shear_corners, self.positions, self.n_verts, self.m_sqrt, self.seams, self.seams_IJK)
-        elif self.shear_model == "diagonal":
-            # Two diagonal distance constraints per quadrilateral:
+        elif self.shear_model in {
+            "diagonal",
+            "diagonal_single_plus",
+            "diagonal_single_minus",
+        }:
             # family 0: face[0] -- face[2]
             # family 1: face[1] -- face[3]
-            diagonal_bars = np.vstack(
-                [
-                    faces[:, [0, 2]],
-                    faces[:, [1, 3]],
-                ]
-            ).astype(int, copy=False)
-            shear = self.DiagonalShear(diagonal_bars, self.positions, self.n_verts, self.m_sqrt, self.seams, self.seams_IJK)
 
+            if self.shear_model == "diagonal":
+                families = (0, 1)
+                diagonal_bars = np.vstack(
+                    [
+                        faces[:, [0, 2]],
+                        faces[:, [1, 3]],
+                    ]
+                )
+
+            elif self.shear_model == "diagonal_single_plus":
+                families = (0,)
+                diagonal_bars = faces[:, [0, 2]]
+
+            elif self.shear_model == "diagonal_single_minus":
+                families = (1,)
+                diagonal_bars = faces[:, [1, 3]]
+
+            diagonal_bars = diagonal_bars.astype(int, copy=False)
+
+            shear = self.DiagonalShear(
+                diagonal_bars,
+                self.positions,
+                self.n_verts,
+                self.m_sqrt,
+                self.seams,
+                self.seams_IJK,
+                families=families,
+            )
+    
         else:
             raise RuntimeError(
                 f"Unsupported shear model: {self.shear_model}"
@@ -645,38 +670,36 @@ class Cloth:
             return val
         
     class DiagonalShear(Stretch):
-        """Two squared-distance constraints per quadrilateral.
-<<<<<<< HEAD
-           Inherited from Stretch class to reuse the distances already defined there
-=======
-           Inherited from Stretch to reuse the distances already defined there
->>>>>>> 939a570169d50217eb87a19027446519c0e84eca
+        """
+        Squared-distance constraints along one or both
+        diagonals of each quadrilateral.
+
+        Inherited from Stretch to reuse the distance
+        constraint formulation.
         """
 
-        def __init__(self, diagonals, X, n_verts, m_sqrt, seams, IJKs):
-            super().__init__(diagonals, X, n_verts, m_sqrt, seams, IJKs)
+        def __init__(
+            self, diagonals, X, n_verts, m_sqrt,
+            seams, IJKs, families=(0, 1)
+        ):
+            super().__init__(
+                diagonals, X, n_verts, m_sqrt, seams, IJKs
+            )
+
             self.model = "diagonal"
-            # diagonal_bars were constructed as:
-            #
-            # [all face(0,2) diagonals,
-            #  all face(1,3) diagonals]
-            self.n_quad_faces = diagonals.shape[0] // 2
-            self.diagonal_family = np.concatenate(
-                [
-                    np.zeros(
-                        self.n_quad_faces,
-                        dtype=np.int8,
-                    ),
-                    np.ones(
-                        self.n_quad_faces,
-                        dtype=np.int8,
-                    ),
-                ]
+
+            self.n_quad_faces = (
+                diagonals.shape[0] // len(families)
+            )
+
+            self.diagonal_family = np.repeat(
+                np.asarray(families, dtype=np.int8),
+                self.n_quad_faces,
             )
 
     class Shear:
         def __init__(self, shear_neighs, shear_corners, X, n_verts, m_sqrt, seams, IJKs):
-            self.model = "four_points"
+            self.model = "four_point"
             self.n_verts = n_verts
             self.n_crn = shear_corners.shape[0]
             self.n_conds = shear_neighs.shape[0] + shear_corners.shape[0]

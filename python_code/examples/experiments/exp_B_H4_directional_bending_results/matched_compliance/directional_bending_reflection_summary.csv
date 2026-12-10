@@ -1,0 +1,13 @@
+bending_case,model_plus45,model_minus45,free_rms_reflection_difference_m
+off,four_point,four_point,2.6855374904262476e-07
+off,diagonal_single_plus,diagonal_single_plus,0.04666812982957319
+off,diagonal_single_minus,diagonal_single_minus,0.04662204793786362
+off,diagonal,diagonal,0.0031763789146502263
+off,diagonal_single_plus,diagonal_single_minus,6.53347286851174e-05
+off,diagonal_single_minus,diagonal_single_plus,0.00017095605833301203
+on,four_point,four_point,0.017491068461523984
+on,diagonal_single_plus,diagonal_single_plus,0.054294457932902815
+on,diagonal_single_minus,diagonal_single_minus,0.0560944670991649
+on,diagonal,diagonal,0.009119671528820521
+on,diagonal_single_plus,diagonal_single_minus,0.06195216901617876
+on,diagonal_single_minus,diagonal_single_plus,0.00012192741180189944
