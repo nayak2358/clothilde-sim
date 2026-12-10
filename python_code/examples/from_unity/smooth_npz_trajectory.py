@@ -6,9 +6,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 DATA_DIR = PROJECT_ROOT / "data"
 
-input = DATA_DIR / "traj_mantel_new2.npz"
-output = DATA_DIR / "traj_mantel_new2_smooth.npz"
-sigma = 3.0
+input = DATA_DIR / "traj_mantel_new2_smooth_cropped.npz"
+output = DATA_DIR / "traj_mantel_new2_smooth_2.npz"
+sigma = 6.0
 
 def smooth_quaternions(q, sigma):
     q = q.copy()

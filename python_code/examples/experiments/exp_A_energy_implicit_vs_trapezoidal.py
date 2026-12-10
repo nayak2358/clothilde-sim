@@ -50,7 +50,7 @@ if str(PYTHON_CODE) not in sys.path:
 from implementation.Cloth import Cloth
 from implementation.utils import createRectangularMesh
 
-
+#region Settings
 # -----------------------------------------------------------------------------
 # Experiment settings
 # -----------------------------------------------------------------------------
@@ -70,14 +70,9 @@ PLOT_STRIDE = SUB_STEPS
 DAMPED_ALPHA = 0.20
 DAMPED_BETA = 0.0
 
-BASE_PARAMETERS = dict(
-    dt=FRAME_DT,
-    sub_steps=SUB_STEPS,
-    tol=0.0075,
-    rho=0.1,
-    delta=0.0,       # no gravity
-    kappa=0.5e-4,
-    kappa_bnd=0.05e-4,
+BASE_PARAMETERS = dict(dt=FRAME_DT, sub_steps=SUB_STEPS, tol=0.0075,
+    rho=0.1, kappa=0.5e-4, kappa_bnd=0.05e-4,
+    delta=0.0,# no gravity
     str=0.01e-4,     # unused: no projection step is called
     shr=10e-4,       # unused
     slf=1e-4,        # unused
@@ -86,6 +81,8 @@ BASE_PARAMETERS = dict(
     thck=0.95,       # unused
     max_mov=0.1,     # unused
 )
+
+#region LaTeX plots
 
 def configure_latex_plots():
     if shutil.which("latex") is None:
@@ -100,14 +97,13 @@ def configure_latex_plots():
             "font.family": "serif",
             "font.serif": ["Computer Modern Roman"],
             "text.latex.preamble": r"\usepackage{amsmath}",
-            "axes.labelsize": 11,
+            "axes.labelsize": 12,
             "axes.titlesize": 12,
-            "legend.fontsize": 9,
-            "xtick.labelsize": 9,
-            "ytick.labelsize": 9,
+            "legend.fontsize": 10,
+            "xtick.labelsize": 10,
+            "ytick.labelsize": 10,
         }
     )
-
 
 # -----------------------------------------------------------------------------
 # Data container
@@ -121,6 +117,7 @@ class CaseResult:
     normalized_identity_residual: np.ndarray
 
 
+#region Create Cloth
 # -----------------------------------------------------------------------------
 # Helpers
 # -----------------------------------------------------------------------------
@@ -133,7 +130,9 @@ def create_case_cloth(
     alpha: float,
     beta: float,
 ):
-    """Create one Cloth object and return its physical matrices."""
+    """Create one Cloth object and return its physical matrices.
+    M * phi_dot_dot + D * phi_dot + K * phi = F_g 
+    """
 
     cloth = Cloth(initial_positions.copy(), faces.copy())
 
@@ -143,19 +142,12 @@ def create_case_cloth(
     Kb0 = cloth.Kb.copy()
     Fg0 = cloth.Fg.copy()
 
-    cloth.setSimulatorParameters(
-        **BASE_PARAMETERS,
-        alpha=alpha,
-        beta=beta,
-    )
+    cloth.setSimulatorParameters(**BASE_PARAMETERS, alpha=alpha, beta=beta)
     cloth.implicitEuler = implicit_euler
 
     # Operators appearing in Eqs. (2) and (6).
     M = BASE_PARAMETERS["rho"] * M0
-    K = (
-        BASE_PARAMETERS["kappa"] * K0
-        + BASE_PARAMETERS["kappa_bnd"] * Kb0
-    )
+    K = (BASE_PARAMETERS["kappa"] * K0 + BASE_PARAMETERS["kappa_bnd"] * Kb0)
     f_g = BASE_PARAMETERS["delta"] * cloth.g * Fg0.toarray()
 
     # Use the damping matrix actually assembled by Cloth.py so that the
@@ -169,7 +161,7 @@ def create_case_cloth(
 
     return cloth, M, K, f_g, D
 
-
+#region Mech energy
 def mechanical_energy(
     positions: np.ndarray,
     velocities: np.ndarray,
@@ -178,14 +170,15 @@ def mechanical_energy(
     f_g: np.ndarray,
 ) -> float:
     """Mechanical energy E from Eq. (6)."""
-
+    # Shape of M is (400, 400) if there are 20 nodes each.
+    # Shape of positions is (400, 3)
     kinetic = 0.5 * np.sum(velocities * (M @ velocities))
     bending = 0.5 * np.sum(positions * (K @ positions))
     gravity = -np.sum(f_g * positions)
 
     return float(kinetic + bending + gravity)
 
-
+#region Move Cloth
 def apply_initial_velocity(cloth: Cloth, M) -> None:
     """Apply the same smooth out-of-plane velocity to every case."""
 
@@ -195,15 +188,20 @@ def apply_initial_velocity(cloth: Cloth, M) -> None:
     mode = np.sin(2.0 * np.pi * x) * np.cos(np.pi * y)
 
     # Remove any residual mass-weighted rigid translation.
+    # Excite bending oscillations without deliberately translating the whole cloth.
+    # This is done as follows: calculate v_COM = np.sum(masses * v) / np.sum(masses)
+    # calculate v_new = v - v_COM.
+    # Thus sum(m * v_new) = 0. Net momentum is zero, but particles still have kinetic energy
+    
     masses = np.asarray(M.diagonal()).ravel()
-    mode -= np.sum(masses * mode) / np.sum(masses)
-
+    mode = mode - np.sum(masses * mode) / np.sum(masses)
+    
     velocity = np.zeros_like(cloth.positions)
     velocity[:, 2] = INITIAL_SPEED * mode
 
     cloth.velocities = np.asfortranarray(velocity)
 
-
+#region 4 Cases
 def run_case(
     initial_positions: np.ndarray,
     faces: np.ndarray,
@@ -252,7 +250,10 @@ def run_case(
         v_n = cloth.velocities.copy(order="F")
         E_n = energies[step]
 
-        # Existing Cloth.py implementation.
+        # Existing Cloth.py implementation. 
+        # unconstrainedStep() is called instead of simulate() to explicitly
+        # investigate the integrator without introducing the effects of XPBD 
+        # projection, collisions, friction or prescribed motion.
         x_next_flat = cloth.unconstrainedStep(implicit_euler)
         x_next = np.asarray(x_next_flat).reshape(
             (cloth.n_verts, 3),
@@ -309,7 +310,6 @@ def run_case(
         normalized_identity_residual=residuals,
     )
 
-
 def plot_indices(number_of_samples: int, stride: int) -> np.ndarray:
     """Return sparse plotting indices while always retaining the last sample."""
 
@@ -318,7 +318,7 @@ def plot_indices(number_of_samples: int, stride: int) -> np.ndarray:
         indices = np.append(indices, number_of_samples - 1)
     return indices
 
-
+#region main()
 # -----------------------------------------------------------------------------
 # Main
 # -----------------------------------------------------------------------------
@@ -371,11 +371,11 @@ def main() -> None:
         ),
     ]
 
-    output_dir = HERE.parent / "energy_results"
+    output_dir = HERE.parent / "exp_A_energy_results"
     output_dir.mkdir(exist_ok=True)
 
-    fig, ax = plt.subplots(figsize=(7.2, 4.8))
-
+    fig, ax = plt.subplots(figsize=(5.0, 3.3))
+    
     for index, case in enumerate(cases):
         indices = plot_indices(len(case.time), PLOT_STRIDE)
 
@@ -387,7 +387,7 @@ def main() -> None:
             case.normalized_energy[indices],
             label=case.label,
             linestyle=linestyle,
-            linewidth=1.25,
+            linewidth=2.6,
         )
 
     ax.set_xlabel("Time [s]")
@@ -441,7 +441,7 @@ def main() -> None:
     print(f"Saved: {png_path}")
     print(f"Saved: {pdf_path}")
 
-    plt.show()
+    # plt.show()
 
 
 if __name__ == "__main__":

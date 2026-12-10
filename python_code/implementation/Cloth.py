@@ -646,7 +646,7 @@ class Cloth:
         
     class DiagonalShear(Stretch):
         """Two squared-distance constraints per quadrilateral.
-           Inherited from Stretch to reuse the distances already defined there
+           Inherited from Stretch class to reuse the distances already defined there
         """
 
         def __init__(self, diagonals, X, n_verts, m_sqrt, seams, IJKs):
@@ -672,7 +672,7 @@ class Cloth:
 
     class Shear:
         def __init__(self, shear_neighs, shear_corners, X, n_verts, m_sqrt, seams, IJKs):
-            self.model = "four_points"
+            self.model = "four_point"
             self.n_verts = n_verts
             self.n_crn = shear_corners.shape[0]
             self.n_conds = shear_neighs.shape[0] + shear_corners.shape[0]
@@ -746,8 +746,10 @@ class Cloth:
             phi_mat = phi.reshape((self.n_verts, 3), order='F')
             vec1 = phi_mat[self.neighs1,:] - phi_mat[self.neighs0,:]; 
             vec2 = phi_mat[self.neighs3,:] - phi_mat[self.neighs2,:]; 
-            dots = np.einsum('ij,ij->i', vec1, vec2)
-            val_shr = dots - self.val0
+            # calculates the scalar products between two material direction vectors
+            # for every constraint
+            dots = np.einsum('ij,ij->i', vec1, vec2) 
+            val_shr = dots - self.val0 # Residual. Initial orthogonal material dir, self.val0 = 0
             if grad:
                 if self.n_crn > 0:
                     _grad1 = vec2[-self.n_crn:].flatten(order='F')

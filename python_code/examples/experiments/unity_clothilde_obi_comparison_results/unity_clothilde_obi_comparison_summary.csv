@@ -1,0 +1,5 @@
+simulator,experiment,final_angle_change_deg,maximum_angle_change_deg,final_com_displacement_m,maximum_com_displacement_m,last_second_mean_rms_speed_mps
+Clothilde,EdgeShear,12.29447,13.40754,0.075026,0.076324,0.013845083333333334
+Obi,EdgeShear,7.674301,7.836121,0.075076,0.075089,0.011171549999999999
+Clothilde,TableSlide,4.6e-05,6.9e-05,0.043949,0.059605,0.0
+Obi,TableSlide,18.55161,39.69023,0.095964,0.096545,0.02140491666666667
