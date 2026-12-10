@@ -646,7 +646,11 @@ class Cloth:
         
     class DiagonalShear(Stretch):
         """Two squared-distance constraints per quadrilateral.
+<<<<<<< HEAD
            Inherited from Stretch class to reuse the distances already defined there
+=======
+           Inherited from Stretch to reuse the distances already defined there
+>>>>>>> 939a570169d50217eb87a19027446519c0e84eca
         """
 
         def __init__(self, diagonals, X, n_verts, m_sqrt, seams, IJKs):
@@ -672,7 +676,7 @@ class Cloth:
 
     class Shear:
         def __init__(self, shear_neighs, shear_corners, X, n_verts, m_sqrt, seams, IJKs):
-            self.model = "four_point"
+            self.model = "four_points"
             self.n_verts = n_verts
             self.n_crn = shear_corners.shape[0]
             self.n_conds = shear_neighs.shape[0] + shear_corners.shape[0]

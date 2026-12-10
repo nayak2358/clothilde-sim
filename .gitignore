@@ -13,7 +13,10 @@ python_code/movies/imgui.ini
 
 # My files
 python_code/implementation/Cloth_commented.py
+<<<<<<< HEAD
 
 # Unity files
 python_code/data/Unity_RAL
 python_code/examples/calibration_unity_obi
+=======
+>>>>>>> 939a570169d50217eb87a19027446519c0e84eca
