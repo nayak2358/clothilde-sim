@@ -18,9 +18,10 @@ import pandas as pd
 
 
 # --------------------------- User settings ---------------------------
-ROOT = Path(__file__).resolve().parent
-DATA_DIR = ROOT / "RAL_DoubleFold_Lift"
-OUTPUT_DIR = DATA_DIR / "results"          # Figures directly inside RAL_DoubleFold_Lift.
+ROOT = Path(__file__).resolve().parents[2]
+print(f'ROOT: {ROOT}')
+DATA_DIR = ROOT / "data" / "Unity_RAL"
+OUTPUT_DIR = ROOT / "examples" / "experiments" / "RAL_DoubleFold_Lift" / "results"          # Figures directly inside RAL_DoubleFold_Lift.
 SHOW_FIGURES = False
 SAVE_FORMATS = ("pdf", "png")
 USE_LATEX = True
