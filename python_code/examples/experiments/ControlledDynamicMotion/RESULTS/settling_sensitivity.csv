@@ -1,0 +1,10 @@
+run,simulator,substeps,settling_time_s,settling_confirm_s,first_dwell_start_s,first_dwell_confirm_s,settled,settling_observation_s,settling_threshold_mps,settling_dwell_s
+clo_s4,Clothilde,4,,,,,False,5.0,0.005,0.5
+clo_s4,Clothilde,4,,,,,False,5.0,0.01,0.5
+clo_s4,Clothilde,4,,,,,False,5.0,0.02,0.5
+obi_s4,Obi,4,,,,,False,5.0,0.005,0.5
+obi_s4,Obi,4,,,,,False,5.0,0.01,0.5
+obi_s4,Obi,4,,,,,False,5.0,0.02,0.5
+obi_s8,Obi,8,,,,,False,5.0,0.005,0.5
+obi_s8,Obi,8,,,,,False,5.0,0.01,0.5
+obi_s8,Obi,8,,,,,False,5.0,0.02,0.5

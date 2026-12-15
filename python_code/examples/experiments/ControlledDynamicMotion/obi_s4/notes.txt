@@ -1,0 +1,1 @@
+backend=Oni; stretchCompliance=0; stretchingScale=1; maxCompression=0; maxBending=0; bendCompliance=0; selfCollisions=False; aerodynamicsEnabled=False; drag=0.05000000074505806; lift=0.05000000074505806; tethers=False; damping=0; sleepThreshold=0; distanceIterations=1; distanceEvaluationOrder=Sequential; distanceSOR=1; gravity=9.8; mass=0.049

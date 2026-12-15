@@ -13,8 +13,8 @@ import matplotlib.pyplot as plt
 # Paths and configuration (edit only this section)
 # -----------------------------------------------------------------------------
 HERE = Path(__file__).resolve()
-DATA_DIR = HERE.parent / "StaticStretch" / "Obi_st"
-FIG_DIR = HERE.parent / "StaticStretch" / "figures_st"
+DATA_DIR = HERE.parent / "StaticStretch" / "ObiTest"
+FIG_DIR = HERE.parent / "StaticStretch" / "ObiTest" / "RESULTS"
 # Alternatively, use the data directory from analyze_StaticStretch.py:
 # DATA_DIR = HERE.parents[2] / "data" / "StaticStretch"
 
